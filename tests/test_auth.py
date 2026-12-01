@@ -1,3 +1,6 @@
+import base64
+import hashlib
+import hmac
 import importlib
 import json
 import sys
@@ -65,7 +68,8 @@ def load_server(monkeypatch, upstream, auth=True):
         monkeypatch.setenv("JWKS_URL", upstream + "/jwks.json")
         monkeypatch.setenv("JWT_ISSUER", ISSUER)
     else:
-        for name in ("AUTH_ISSUER_URL", "MCP_BASE_URL", "JWKS_URL", "JWT_ISSUER", "JWT_AUDIENCE"):
+        for name in ("AUTH_ISSUER_URL", "MCP_BASE_URL", "JWKS_URL", "JWT_ISSUER", "JWT_AUDIENCE",
+                     "JWT_SECRET", "JWT_ALGORITHM"):
             monkeypatch.delenv(name, raising=False)
     import server
     return importlib.reload(server)
@@ -161,3 +165,51 @@ def test_without_auth_config_header_is_passed_through(monkeypatch, upstream):
         result = parse(call_tool(client, "opaque-api-jwt"))
     assert result["result"]["isError"] is False, result
     assert Upstream.seen_auth == ["Bearer opaque-api-jwt"]
+
+
+SECRET = "a-shared-secret-that-is-at-least-32-bytes"
+
+
+def hs256_token(secret=SECRET, audience=(RESOURCE,), issuer=ISSUER):
+    b64 = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
+    now = int(time.time())
+    signing_input = b64({"alg": "HS256", "typ": "JWT"}) + "." + b64(
+        {"iss": issuer, "aud": list(audience), "sub": "alice", "username": "alice",
+         "groups": ["engineers"], "iat": now, "exp": now + 3600})
+    sig = hmac.new(secret.encode(), signing_input.encode(), hashlib.sha256).digest()
+    return signing_input + "." + base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
+
+
+def load_shared_secret_server(monkeypatch, upstream):
+    server = load_server(monkeypatch, upstream)
+    monkeypatch.delenv("JWKS_URL")
+    monkeypatch.setenv("JWT_SECRET", SECRET)
+    return importlib.reload(server)
+
+
+def test_shared_secret_verifies_hs256_tokens(monkeypatch, upstream):
+    server = load_shared_secret_server(monkeypatch, upstream)
+    good = hs256_token()
+    Upstream.seen_auth.clear()
+    with TestClient(server.mcp.http_app(path="/mcp")) as client:
+        result = parse(call_tool(client, good))
+    assert result["result"]["isError"] is False, result
+    assert Upstream.seen_auth == [f"Bearer {good}"]
+
+
+@pytest.mark.parametrize("bad", [
+    hs256_token(secret="a-different-secret-that-is-also-32-bytes"),
+    hs256_token(audience=["layer1-audience"]),
+    hs256_token(issuer="https://evil.test"),
+    token(),
+])
+def test_shared_secret_rejects_invalid_tokens(monkeypatch, upstream, bad):
+    server = load_shared_secret_server(monkeypatch, upstream)
+    with TestClient(server.mcp.http_app(path="/mcp")) as client:
+        assert rpc(client, "initialize", token_value=bad).status_code == 401
+
+
+def test_shared_secret_and_jwks_url_are_exclusive(monkeypatch, upstream):
+    monkeypatch.setenv("JWT_SECRET", SECRET)
+    with pytest.raises(ValueError):
+        load_server(monkeypatch, upstream)

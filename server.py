@@ -14,6 +14,9 @@ MCPPATH = os.getenv("MCPPATH", "/mcp")
 AUTH_ISSUER_URL = os.getenv("AUTH_ISSUER_URL", "").rstrip("/")
 MCP_BASE_URL = os.getenv("MCP_BASE_URL", "").rstrip("/")
 JWKS_URL = os.getenv("JWKS_URL", "")
+# Shared secret (the auth service's JWT_SECRET) to verify HS256 tokens instead of using JWKS
+JWT_SECRET = os.getenv("JWT_SECRET", "")
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "")
 JWT_ISSUER = os.getenv("JWT_ISSUER", "")
 JWT_AUDIENCE = os.getenv("JWT_AUDIENCE", "")
 
@@ -27,11 +30,17 @@ def build_auth() -> Optional[RemoteAuthProvider]:
 
     resource_url = f"{MCP_BASE_URL}{MCPPATH}"
     audiences = [a.strip() for a in JWT_AUDIENCE.split(",") if a.strip()] or [resource_url]
+    if JWT_SECRET and JWKS_URL:
+        raise ValueError("Set either JWT_SECRET or JWKS_URL, not both")
+    if JWT_SECRET:
+        key = {"public_key": JWT_SECRET, "algorithm": JWT_ALGORITHM or "HS256"}
+    else:
+        key = {"jwks_uri": JWKS_URL or f"{AUTH_ISSUER_URL}/.well-known/jwks.json",
+               "algorithm": JWT_ALGORITHM or "RS256"}
     verifier = JWTVerifier(
-        jwks_uri=JWKS_URL or f"{AUTH_ISSUER_URL}/.well-known/jwks.json",
         issuer=JWT_ISSUER or AUTH_ISSUER_URL,
         audience=audiences if len(audiences) > 1 else audiences[0],
-        algorithm="RS256",
+        **key,
     )
     return RemoteAuthProvider(
         token_verifier=verifier,

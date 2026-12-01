@@ -31,6 +31,8 @@ The server supports a **read-only mode** via the `READ_ONLY` environment variabl
 | `AUTH_ISSUER_URL` | Public URL of the SSO auth service (OAuth issuer, including context path). Enables OAuth when set | - | No |
 | `MCP_BASE_URL` | Public base URL of this server; `MCP_BASE_URL` + `MCPPATH` is the OAuth resource | - | With OAuth |
 | `JWKS_URL` | JWKS used to verify tokens | `AUTH_ISSUER_URL/.well-known/jwks.json` | No |
+| `JWT_SECRET` | Shared secret (the auth service's `JWT_SECRET`) used to verify tokens instead of JWKS; cannot be combined with `JWKS_URL` | - | No |
+| `JWT_ALGORITHM` | Accepted signing algorithm | `HS256` with `JWT_SECRET`, otherwise `RS256` | No |
 | `JWT_ISSUER` | Expected `iss` claim; must equal the auth service's `JWT_DOMAIN` | `AUTH_ISSUER_URL` | No |
 | `JWT_AUDIENCE` | Comma-separated accepted audiences (any match) | `MCP_BASE_URL` + `MCPPATH` | No |
 
@@ -146,10 +148,10 @@ Set `AUTH_ISSUER_URL` and `MCP_BASE_URL` to make this server an OAuth 2.1 protec
 
 1. An unauthenticated MCP request gets `401` with a `WWW-Authenticate` header pointing at `/.well-known/oauth-protected-resource/mcp`, which names the auth service.
 2. The MCP client runs the authorization code + PKCE flow against the auth service; the user signs in with the configured SSO.
-3. The client calls this server with `Authorization: Bearer <jwt>`. The token's RS256 signature (via JWKS), issuer, expiry and audience are checked.
+3. The client calls this server with `Authorization: Bearer <jwt>`. The token's signature (RS256 via JWKS, or HS256 with `JWT_SECRET`), issuer, expiry and audience are checked.
 4. The same token is forwarded to layer1, which accepts it because it also carries the layer1 audience and the same `username`/`groups` claims as API-key tokens.
 
-The auth service must sign with RS256 and list `MCP_BASE_URL` + `MCPPATH` in `FLEXO_OAUTH_RESOURCES`, and the MCP client must be registered there (client id/secret, public client, or a Client ID Metadata Document). To also accept tokens from the auth service's API-key `/login`, add the layer1 audience to `JWT_AUDIENCE`.
+The auth service must sign with RS256 (or with HS256 when `JWT_SECRET` is set here to the same secret) and list `MCP_BASE_URL` + `MCPPATH` in `FLEXO_OAUTH_RESOURCES`, and the MCP client must be registered there (client id/secret, public client, or a Client ID Metadata Document). To also accept tokens from the auth service's API-key `/login`, add the layer1 audience to `JWT_AUDIENCE`.
 
 ```bash
 docker run -p 8000:8000 \
