@@ -151,7 +151,7 @@ Set `AUTH_ISSUER_URL` and `MCP_BASE_URL` to make this server an OAuth 2.1 protec
 3. The client calls this server with `Authorization: Bearer <jwt>`. The token's signature (RS256 via JWKS, or HS256 with `JWT_SECRET`), issuer, expiry and audience are checked.
 4. The same token is forwarded to layer1, which accepts it because it also carries the layer1 audience and the same `username`/`groups` claims as API-key tokens.
 
-The auth service must sign with RS256 (or with HS256 when `JWT_SECRET` is set here to the same secret) and list `MCP_BASE_URL` + `MCPPATH` in `FLEXO_OAUTH_RESOURCES`, and the MCP client must be registered there (client id/secret, public client, or a Client ID Metadata Document). To also accept tokens from the auth service's API-key `/login`, add the layer1 audience to `JWT_AUDIENCE`.
+The auth service must sign with RS256 (or with HS256 when `JWT_SECRET` is set here to the same secret) and list `MCP_BASE_URL` + `MCPPATH` in `FLEXO_OAUTH_RESOURCES`, and the MCP client must be registered there (client id/secret, public client, or a Client ID Metadata Document). To also accept tokens from the auth service's API-key `/api/login`, add the layer1 audience to `JWT_AUDIENCE`.
 
 ```bash
 docker run -p 8000:8000 \
